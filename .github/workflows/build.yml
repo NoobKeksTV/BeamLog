@@ -3,7 +3,7 @@ name: Portable Builds
 on:
   push:
     tags: ["v*"]
-  # Von Hand: Release (Standard) oder Pre-Release = Testversion, z. B. aus development; wahlweise nur Linux
+  # Von Hand: Release (Standard) oder Pre-Release = Testversion, z. B. aus development; wahlweise nur Linux oder nur Windows
   workflow_dispatch:
     inputs:
       prerelease:
@@ -13,7 +13,7 @@ on:
       platforms:
         description: "Plattformen"
         type: choice
-        options: [alle, linux]
+        options: [alle, linux, windows]
         default: alle
 
 permissions:
@@ -25,7 +25,7 @@ jobs:
       fail-fast: false
       matrix:
         # Linux auf Ubuntu 22.04 (glibc 2.35): das Binary läuft damit auch auf Debian 12 und neuer
-        os: ${{ fromJSON(inputs.platforms == 'linux' && '["ubuntu-22.04"]' || '["windows-latest", "ubuntu-22.04", "macos-latest"]') }}
+        os: ${{ fromJSON(inputs.platforms == 'linux' && '["ubuntu-22.04"]' || inputs.platforms == 'windows' && '["windows-latest"]' || '["windows-latest", "ubuntu-22.04", "macos-latest"]') }}
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
