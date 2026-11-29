@@ -14,7 +14,7 @@ Chat für alle, die am Server angemeldet sind, getrennt je Contest. Der Verlauf 
 
 ![KST mit Nutzerliste und Nachricht an mich](img/kst-nutzer.png)
 
-Der Server verbindet sich per Telnet mit dem ON4KST-Chat (`www.on4kst.info:23000`) – **je Station eine eigene Verbindung** mit eigenem Login und Raum. Einrichten: Verwaltung → Station bearbeiten → „ON4KST-Chat dieser Station“:
+Der Server verbindet sich per Telnet mit dem ON4KST-Chat (`www.on4kst.org:23000`) – **je Station eine eigene Verbindung** mit eigenem Login und Raum. Einrichten: Verwaltung → Station bearbeiten → „ON4KST-Chat dieser Station“:
 
 | Feld | Bedeutung |
 |---|---|
@@ -33,6 +33,19 @@ Im KST-Tab:
 - Die Verbindung baut sich nach einem Netzausfall selbst wieder auf; den beim Anmelden wiederholten Verlauf erkennt der Server und speichert ihn nicht doppelt.
 
 Der KST-Server erlaubt nur ein Kommando (z. B. `/SHOW USER`) pro Minute; Nachrichten sind unbegrenzt.
+
+### Wenn der KST-Chat leer bleibt
+
+- **Meldungen des Servers** (Begrüßung, Hinweise, Sperr- und Fehlermeldungen) stehen grau im KST-Reiter, wichtige
+  (Sperre, Fehler, Wartung) hervorgehoben. Antwortet der Chat nach dem Login nicht wie erwartet – kein Chat-Prompt,
+  keine Nachricht, keine Nutzerliste –, steht das nach spätestens einer Minute auch am Status („KST: verbunden – Chat
+  antwortet nicht wie erwartet: …“) mit den letzten Zeilen des Servers.
+- **„Rufzeichen unbekannt“**: Das Rufzeichen muss auf on4kst.org registriert und mit dem per E-Mail geschickten
+  Schlüssel aktiviert sein.
+- **„Anmeldung abgelehnt – Wrong password!“**: Passwort bei der Station prüfen (Groß-/Kleinschreibung).
+- **Alle Rohzeilen** der Verbindung zeigt Verwaltung → Station bearbeiten → ON4KST-Chat → „Rohdaten“.
+- Ob ON4KST ein Rufzeichen gleichzeitig mehrfach anmelden lässt, ist nicht dokumentiert. Wer parallel den Web-Chat oder
+  ein anderes Programm mit demselben Login nutzt, sollte das zum Testen einmal schließen.
 
 ## Direktnachrichten (DM)
 

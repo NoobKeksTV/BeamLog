@@ -730,5 +730,6 @@
  "QRZ.com meldet {n}": "QRZ.com reports {n}",
  "ohne Locator": "without locator",
  "Deutschland ohne DOK": "Germany without DOK",
- "ohne DOK": "without DOK"
+ "ohne DOK": "without DOK",
+ "Server": "Server"
 }

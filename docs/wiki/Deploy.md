@@ -122,7 +122,7 @@ PORT=8000
 #DB=/opt/beamlog/data/beamlog.db                # Standard: data/ im Programmordner
 BACKUP_MIN=15                                   # automatische Sicherung alle N Minuten (0 = aus)
 PUBLIC_URL=http://contest.local/                # Adresse im QR-Code und in Links
-#KST_HOST=www.on4kst.info                       # ON4KST-Server (normalerweise unverändert)
+#KST_HOST=www.on4kst.org                       # ON4KST-Server (normalerweise unverändert)
 #KST_PORT=23000
 #GITHUB_TOKEN=                                  # nur für ein privates Repo (Updates, Stationsdatenbank)
 #MAINTAINER=1                                   # Betreuer-Modus: Quellen-Importe für die zentrale Stationsdatenbank

@@ -1315,6 +1315,7 @@
       }
       else if (m.type === "kst_users") { S.kst.users = m.users; renderKstUsers(); renderKst(); }
       else if (m.type === "kst_status") { S.kst.status = { ...S.kst.status, state: m.state, error: m.error }; renderKstStatus(); }
+      else if (m.type === "kst_notice") { S.kst.notices = [...(S.kst.notices || []), m.notice].slice(-30); renderKst(); }
       else if (m.type === "kst_broadcast") {
         const s_ = $("#rr-status"); if (s_) s_.textContent = m.done < m.total ? `${m.done}/${m.total} ${t("gesendet")} – ${t("zuletzt")} ${m.call} …` : `${t("fertig")}: ${m.total} ${t("gesendet")}`;
         const sent = $("#rr-sent"); if (sent) sent.append(el("span", { class: "tag me" }, `✓ ${m.call}`), " ");
@@ -1406,6 +1407,7 @@
     try {
       S.kst.seen = await GET(`/api/kst/seen?${sidQ()}`);
       S.kst.status = await GET(`/api/kst/status?${sidQ()}`);
+      S.kst.notices = S.kst.status.notices || [];
       S.kst.macros = S.kst.status.macros || [];
       S.kst.msgs = await GET(`/api/kst/messages?${sidQ()}&limit=300`);
       S.kst.users = await GET(`/api/kst/users?${sidQ()}&my=${station()?.locator || ""}`);
@@ -1481,8 +1483,13 @@
     const log = $("#kst-log"); const snap = Scroll.snapshot(log);
     log.innerHTML = ""; delete log.dataset.lastDay;
     const list = kstFiltered().slice(-400);
+    // Meldungen des KST-Servers (Fehler, Sperren, Hinweise) zeitlich zwischen die Nachrichten – nur im allgemeinen KST-Reiter
+    const notices = S.kst.tab === "dm" ? [] : (S.kst.notices || []);
+    let ni = 0;
+    const addNotices = (until) => { while (ni < notices.length && (!until || notices[ni].ts <= until)) log.append(el("div", { class: "sys kst-notice" + (notices[ni].important ? " important" : "") }, `${notices[ni].ts.slice(11, 16)} ${t("Server")}: ${notices[ni++].text}`)); };
     for (const m of list) {
       const u = kstUser(m.call);
+      addNotices(m.ts);
       daySeparator(log, m.ts);
       log.append(el("div", { class: "m" + (m.to_me ? " me" : "") + (m.own ? " own" : "") },
         el("span", { class: "t" }, m.time),
@@ -1491,7 +1498,8 @@
         el("span", { class: "txt" }, m.text),
         el("span", { class: "act" }, el("button", { class: "ghost", title: "DM", onclick: () => setDm(m.call) }, "DM"))));
     }
-    if (!list.length) log.append(el("div", { class: "sys" }, t("Keine Nachrichten.")));
+    addNotices("");
+    if (!list.length && !notices.length) log.append(el("div", { class: "sys" }, t("Keine Nachrichten.")));
     Scroll.restore(log, snap, false);
     const dmMode = S.kst.tab === "dm";
     $("#kst-dm-pane").classList.toggle("hidden", !dmMode);

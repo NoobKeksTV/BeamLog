@@ -9,6 +9,10 @@ class FakeKst:
         self.received: list[str] = []
         self.writers: list[asyncio.StreamWriter] = []
         self.history: list[str] = []
+        self.reject_text = ""  # Begründung vor dem erneuten „Login:“ bei falschem Passwort
+        self.after_room: list[str] = []  # Zeilen direkt nach der Raumwahl (z. B. Sperr- oder Wartungshinweis)
+        self.chat_open = True
+        self.unknown_users: set[str] = set()  # False: nach dem Login kein Prompt und keine Antwort – wie ein gesperrter Chat
 
     async def start(self):
         self.server = await asyncio.start_server(self.handle, "127.0.0.1", 0)
@@ -36,16 +40,27 @@ class FakeKst:
         writer.write(b"This telnet access is reserved to HAM only\r\nYour IP address is 127.0.0.1\r\nLogin:")
         await writer.drain()
         user = (await reader.readline()).decode().strip()
+        if user in self.unknown_users:
+            writer.write(b"Unknown user\r\nLogin:")
+            await writer.drain()
+            return
         writer.write(b"Password:")
         await writer.drain()
         pw = (await reader.readline()).decode().strip()
         if pw != "secret":
-            writer.write(b"\r\nLogin:")
+            writer.write(f"\r\n{self.reject_text}\r\nLogin:".encode("latin-1"))
             await writer.drain()
             return
         writer.write(b"50/70 MHz..............1\r\n144/432 MHz............2\r\nMicrowave..............3\r\nYour choice           :")
         await writer.drain()
         room = (await reader.readline()).decode().strip()
+        for line in self.after_room:
+            writer.write((line + "\r\n").encode("latin-1"))
+        await writer.drain()
+        if not self.chat_open:
+            while await reader.readline():
+                pass
+            return
         # wie der echte Server: beim Anmelden den letzten Verlauf nochmal zeigen
         for h in self.history:
             writer.write(h.encode("latin-1"))

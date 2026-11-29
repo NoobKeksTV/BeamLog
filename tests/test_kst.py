@@ -81,6 +81,74 @@ async def _client_against_fake_server(monkeypatch):
     await fake.stop()
 
 
+def test_server_notices_and_silent_chat(monkeypatch):
+    """Login klappt, der Chat antwortet aber nicht (Sperre, Wartung, anderes Format): die Meldung des Servers wird
+    angezeigt und der Status sagt, dass der Chat nicht wie erwartet antwortet – statt still leer zu bleiben."""
+    asyncio.run(_server_notices_and_silent_chat(monkeypatch))
+
+
+async def _server_notices_and_silent_chat(monkeypatch):
+    fake = FakeKst()
+    fake.after_room = ["Chat closed for maintenance until 1400Z"]
+    fake.chat_open = False
+    await fake.start()
+    monkeypatch.setattr(kst, "HOST", "127.0.0.1")
+    monkeypatch.setattr(kst, "PORT", fake.port)
+    monkeypatch.setattr(kst.KstClient, "CHAT_SILENT_SEC", 0.3)
+    monkeypatch.setattr(kst.KstClient, "ROSTER_INTERVAL", 0.2)
+    events = []
+
+    async def on_event(ev):
+        events.append(ev)
+    c = kst.KstClient("DN2LH", "secret", 3, on_event)
+    c.start()
+    for _ in range(60):
+        await asyncio.sleep(0.05)
+        if c.error:
+            break
+    assert c.state == "verbunden" and "maintenance" in c.error
+    assert [(n["text"], n["important"]) for n in c.status()["notices"]] == [("Chat closed for maintenance until 1400Z", True)]
+    await c._handle_line("Users connected to Microwave chat:")   # jede andere Serverzeile wird ebenfalls angezeigt …
+    await c._handle_line("Users connected to Microwave chat:")   # … dieselbe Zeile aber nicht alle paar Minuten erneut
+    assert [n["text"] for n in c.notices][1:] == ["Users connected to Microwave chat:"] and not c.notices[-1]["important"]
+    assert any(e["type"] == "kst_notice" for e in events)
+    await c.stop()
+    await fake.stop()
+
+
+def test_login_rejected_with_reason(monkeypatch):
+    asyncio.run(_login_rejected_with_reason(monkeypatch))
+
+
+async def _login_rejected_with_reason(monkeypatch):
+    fake = FakeKst()
+    fake.reject_text = "Wrong password for DN2LH"
+    await fake.start()
+    monkeypatch.setattr(kst, "HOST", "127.0.0.1")
+    monkeypatch.setattr(kst, "PORT", fake.port)
+
+    async def on_event(ev):
+        pass
+    c = kst.KstClient("DN2LH", "falsch", 2, on_event)
+    c.start()
+    for _ in range(60):
+        await asyncio.sleep(0.05)
+        if c.error:
+            break
+    assert c.state == "getrennt" and c.error == "KST: Anmeldung abgelehnt – Wrong password for DN2LH"
+    await c.stop()
+    fake.unknown_users.add("DN9XXX")
+    c = kst.KstClient("DN9XXX", "secret", 2, on_event)
+    c.start()
+    for _ in range(60):
+        await asyncio.sleep(0.05)
+        if c.error:
+            break
+    assert c.state == "getrennt" and "Rufzeichen unbekannt" in c.error
+    await c.stop()
+    await fake.stop()
+
+
 def test_kst_endpoints(tmp_path, monkeypatch):
     loop = asyncio.new_event_loop()
     fake = FakeKst()

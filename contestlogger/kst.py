@@ -1,4 +1,4 @@
-"""ON4KST-Chat-Anbindung (Telnet, www.on4kst.info:23000).
+"""ON4KST-Chat-Anbindung (Telnet, www.on4kst.org:23000 – bis Ende 2025 www.on4kst.info, zeigt auf denselben Server).
 
 Der Server hält je Station eine Verbindung, verteilt Nachrichten per WebSocket
 an alle Browser und nimmt Nachrichten/Kommandos entgegen. Protokoll (aus Mitschnitten
@@ -26,7 +26,7 @@ from typing import Awaitable, Callable
 from . import env, geo, prefixes
 
 import os
-HOST, PORT = env("KST_HOST", "www.on4kst.info"), int(env("KST_PORT", "23000"))
+HOST, PORT = env("KST_HOST", "www.on4kst.org"), int(env("KST_PORT", "23000"))
 ROOMS = {1: "50/70 MHz", 2: "144/432 MHz", 3: "Microwave", 4: "EME/JT65", 5: "Low Band", 6: "50 MHz IARU R2", 7: "50 MHz IARU R2",
          8: "144/432 MHz IARU R2", 9: "144/432 MHz IARU R3", 10: "kHz", 11: "WARC", 12: "28 MHz", 13: "40 MHz"}
 
@@ -45,6 +45,27 @@ def parse_message(line: str) -> dict | None:
     hhmm, call, name, to, text = m.groups()
     return {"time": f"{hhmm[:2]}:{hhmm[2:]}", "call": _base(call), "name": html.unescape(name.strip()),
             "to": _base(to or ""), "text": " ".join(html.unescape(text).split())}
+
+
+LOGIN_FAILURE_WORDS = ("incorrect", "wrong", "invalid", "unknown", "not registered", "not allowed", "denied", "banned", "locked",
+                       "blocked", "disabled", "suspended", "expired", "already", "maximum", "too many")
+
+
+IMPORTANT_NOTICE_WORDS = LOGIN_FAILURE_WORDS + ("sorry", "error", "closed", "maintenance", "ban", "kick", "warning", "not ", "sysop",
+                                                 "disconnect", "restart", "shutdown")
+
+
+def is_important_notice(text: str) -> bool:
+    low = text.lower()
+    return text.startswith("*") or any(w in low for w in IMPORTANT_NOTICE_WORDS)
+
+
+def login_failure_reason(text: str) -> str:
+    """Begründung des Servers aus dem Text vor dem erneuten „Login:“ – z. B. falsches Passwort, gesperrtes Rufzeichen."""
+    for line in reversed([l.strip() for l in text.replace("\r", "\n").split("\n") if l.strip()]):
+        if any(w in line.lower() for w in LOGIN_FAILURE_WORDS):
+            return " ".join(line.split())[:200]
+    return ""
 
 
 def _base(call: str) -> str:
@@ -83,6 +104,10 @@ class KstClient:
         self._got_prompt = False  # vor dem ersten Prompt einer Sitzung kommt der vom Server wiederholte Verlauf
         self.raw: deque[str] = deque(maxlen=500)  # Rohzeilen zur Fehlersuche (Verwaltung)
         self._disconnected: asyncio.Event | None = None
+        self.notices: deque[dict] = deque(maxlen=30)  # Meldungen des Servers, die keine Chatzeile sind (Fehler, Sperren, Hinweise)
+        self._chat_seen = False  # Prompt, Nachricht oder Nutzerzeile erkannt – der Chat läuft wirklich
+        self._login_at = 0.0
+        self._notice_seen: dict[str, float] = {}
 
     # ------------------------------------------------------------ Steuerung
     def start(self) -> None:
@@ -109,7 +134,7 @@ class KstClient:
 
     def status(self) -> dict:
         return {"state": self.state, "error": self.error, "user": self.user, "room": self.room, "room_name": ROOMS.get(self.room, str(self.room)),
-                "users": len(self.users), "messages": len(self.messages)}
+                "users": len(self.users), "messages": len(self.messages), "notices": list(self.notices)}
 
     async def send_text(self, text: str) -> None:
         """Chat-Nachricht (oder /CQ …) senden – keine Ratenbegrenzung."""
@@ -169,11 +194,14 @@ class KstClient:
         self.reader, self.writer = await asyncio.wait_for(asyncio.open_connection(HOST, PORT), timeout=15)
         await self._read_until(("Login:",))
         self.writer.write((self.user + "\r\n").encode())
-        await self._read_until(("Password:",))
+        prompt = await self._read_until(("Password:", "Unknown user", "Login:"))
+        if "Password:" not in prompt:
+            raise PermissionError("KST: Rufzeichen unbekannt – bei ON4KST registriert und per E-Mail-Schlüssel aktiviert?")
         self.writer.write((self.password + "\r\n").encode())
         menu = await self._read_until(("Your choice", "chat>", "Login:"), timeout=25)
         if "Login:" in menu and "Your choice" not in menu and "chat>" not in menu:
-            raise PermissionError("KST: Anmeldung abgelehnt (Rufzeichen/Passwort prüfen)")
+            reason = login_failure_reason(menu)
+            raise PermissionError(f"KST: Anmeldung abgelehnt – {reason}" if reason else "KST: Anmeldung abgelehnt (Rufzeichen/Passwort prüfen)")
         if "Your choice" in menu:
             self.writer.write((f"{self.room}\r\n").encode())
         await self.writer.drain()
@@ -181,6 +209,8 @@ class KstClient:
         await self._emit({"type": "kst_status", "state": self.state, "error": ""})
         self._last_cmd = 0.0  # neue Sitzung: Kommandodrossel gilt je Verbindung
         self._got_prompt = False
+        self._chat_seen = False
+        self._login_at = time.time()
         await self._cmd_queue.put("/SHOW USER")
         self._disconnected = asyncio.Event()
         self._last_rx = time.time()
@@ -221,9 +251,10 @@ class KstClient:
 
     async def _roster_loop(self) -> None:
         while not self._stop:
-            await asyncio.sleep(min(self.ROSTER_INTERVAL, 30))
+            await asyncio.sleep(min(self.ROSTER_INTERVAL, 15))
             if self.state != "verbunden":
                 continue
+            await self._check_chat_alive()
             # Wächter: kommt deutlich länger als ein Abfrage-Intervall nichts mehr vom Server, gilt die
             # Verbindung als tot (stiller Ausfall ohne TCP-Reset, z. B. Router/Internet weg)
             if time.time() - self._last_rx > self.ROSTER_INTERVAL + 180:
@@ -232,6 +263,17 @@ class KstClient:
                 continue
             if time.time() - self._last_cmd >= self.ROSTER_INTERVAL and self._cmd_queue.empty():
                 await self._cmd_queue.put("/SHOW USER")
+
+    CHAT_SILENT_SEC = 45  # so lange nach dem Login muss der Chat erkennbar antworten
+
+    async def _check_chat_alive(self) -> None:
+        """Login durch, aber kein Prompt, keine Nachricht, keine Nutzerzeile: der Server antwortet anders als erwartet
+        (Sperre, Hinweis, geändertes Format). Dann die letzten Serverzeilen am Status zeigen statt still leer zu bleiben."""
+        if self._chat_seen or self.error or time.time() - self._login_at < self.CHAT_SILENT_SEC:
+            return
+        last = [n["text"] for n in list(self.notices)[-3:]]
+        self.error = "Chat antwortet nicht wie erwartet" + (f": {' | '.join(last)}" if last else " (keine Zeilen vom Server)")
+        await self._emit({"type": "kst_status", "state": self.state, "error": self.error})
 
     def _mark_dead(self) -> None:
         self.state = "getrennt"
@@ -266,6 +308,7 @@ class KstClient:
         self.raw.append(f"{datetime.now(timezone.utc).strftime('%H:%M:%S')} {line.rstrip()}")
         if PROMPT_RE.match(line.strip()):
             self._got_prompt = True
+            await self._chat_ok()
             if self._in_roster and self._roster_buf:
                 self.users = self._roster_buf
                 self._roster_buf = {}
@@ -274,6 +317,7 @@ class KstClient:
             return
         msg = parse_message(line)
         if msg:
+            await self._chat_ok()
             msg["ts"] = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
             msg["replay"] = not self._got_prompt  # Verlauf, den der Server beim Anmelden nochmal zeigt
             msg["own"] = prefixes.core_call(msg["call"]) == prefixes.core_call(self.user)
@@ -287,6 +331,7 @@ class KstClient:
             return
         user = parse_user(line)
         if user and (self._in_roster or user["call"] in self.users):
+            await self._chat_ok()
             self._roster_buf[user["call"]] = user
             if not self._in_roster:
                 self.users[user["call"]] = user
@@ -294,3 +339,25 @@ class KstClient:
         if "Please wait" in line:
             self._last_cmd = time.time()
         await self._emit({"type": "kst_raw", "line": line})
+        await self._notice(line)
+
+    NOTICE_REPEAT_SEC = 1800  # dieselbe Zeile (z. B. Kopf der Nutzerliste) erst nach 30 min wieder anzeigen
+
+    async def _notice(self, line: str) -> None:
+        """Jede Serverzeile, die keine Chatzeile ist, im Chat anzeigen – Sperr-, Fehler- und Wartungshinweise hervorgehoben."""
+        text = " ".join(html.unescape(line).split())[:300]
+        now = time.time()
+        if now - self._notice_seen.get(text, 0) < self.NOTICE_REPEAT_SEC:
+            return
+        self._notice_seen[text] = now
+        notice = {"ts": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"), "text": text, "important": is_important_notice(text)}
+        self.notices.append(notice)
+        await self._emit({"type": "kst_notice", "notice": notice})
+
+    async def _chat_ok(self) -> None:
+        if self._chat_seen:
+            return
+        self._chat_seen = True
+        if self.error.startswith("Chat antwortet nicht"):
+            self.error = ""
+            await self._emit({"type": "kst_status", "state": self.state, "error": ""})
