@@ -97,9 +97,37 @@
     if (!r.ok) {
       let msg = r.statusText;
       try { msg = (await r.json()).detail || msg; } catch (_) { /* ignore */ }
+      if (r.status === 403) authRejected(msg, headers, sid);
       throw new Error(msg);
     }
     return r.json();
+  }
+  // Der Server erkennt eine gespeicherte Anmeldung nicht (mehr) an – z. B. andere Datenbank nach einem Update in einen neuen
+  // Ordner: verwerfen, damit Passwortfeld bzw. „Freischalten“ erscheinen, statt dass alles still scheitert
+  function authRejected(msg, headers, sid) {
+    const adminSent = !!headers["X-Admin-Token"] && S.adminToken === headers["X-Admin-Token"];
+    if (msg === "Admin-Anmeldung erforderlich" && adminSent) {
+      S.adminToken = ""; save();
+      toast(t("Admin-Anmeldung gilt nicht mehr – bitte das Admin-Passwort erneut eingeben."), "err");
+      renderAdmin(); renderStationBar();
+    } else if (msg === "Station ist nicht freigeschaltet") {
+      // der Server lässt Admin ODER Stationsschlüssel gelten – wurde abgelehnt, gilt keins von beiden
+      if (adminSent) S.adminToken = "";
+      if (sid && headers["X-Station-Token"] && S.stationTokens[sid] === headers["X-Station-Token"]) delete S.stationTokens[sid];
+      save();
+      toast(t("Freischaltung der Station gilt nicht mehr – bitte erneut freischalten."), "err");
+      renderStationBar(); if (adminSent) renderAdmin();
+    }
+  }
+  async function checkAuth() {
+    if (!S.adminToken && !Object.keys(S.stationTokens).length) return;
+    let r; try { r = await api("POST", "/api/auth/check", { stations: S.stationTokens }); } catch (_) { return; }
+    const dropped = [];
+    if (S.adminToken && !r.admin) { S.adminToken = ""; dropped.push(t("Admin")); }
+    for (const [sid, ok] of Object.entries(r.stations || {})) if (!ok) { delete S.stationTokens[sid]; dropped.push(t("Station")); }
+    if (!dropped.length) return;
+    save();
+    toast(t("Gespeicherte Anmeldung gilt auf diesem Server nicht mehr (z. B. neue Datenbank nach dem Update) – bitte neu anmelden bzw. Station freischalten."), "err");
   }
   const GET = (u) => api("GET", u);
 
@@ -180,6 +208,7 @@
     $("#footer-text").replaceChildren(`${S.info.app} ${S.info.version} · ${S.info.copyright} · ${S.info.license} · `,
       el("a", { href: S.info.source_url, target: "_blank", rel: "noopener" }, t("Quellcode")));
     if (S.info.demo) setupDemo();
+    await checkAuth();
     if (!S.info.admin_configured) await askSetup();
     if (!S.nick) await askNick();
     $("#nick-badge").textContent = S.nick;
@@ -1880,6 +1909,7 @@
     ["tx", t("Sender")], ["rx", t("Empfänger")], ["power", t("Leistung (W)")], ["antenna", t("Antenne")], ["antenna_height", t("Antennenhöhe über Grund (m)")], ["asl", t("Höhe über NN (m)")]];
 
   async function renderAdmin() {
+    if (S.adminToken && !renderAdmin.checked) { renderAdmin.checked = true; await checkAuth(); }
     const loggedIn = !!S.adminToken;
     $("#admin-login").classList.toggle("hidden", loggedIn);
     $("#admin-root").classList.toggle("hidden", !loggedIn);

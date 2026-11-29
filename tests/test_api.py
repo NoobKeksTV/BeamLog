@@ -373,3 +373,22 @@ def test_maintainer_flag(tmp_path, monkeypatch):
     with TestClient(create_app(tmp_path / "m.db", backup_interval_min=0)) as c:
         info = c.get("/api/info").json()
         assert info["maintainer"] is True and info["maintainer_blocked"] is False
+
+
+def test_auth_check_rejects_tokens_from_other_database(tmp_path):
+    """Gespeicherte Anmeldungen einer anderen Datenbank (z. B. Update in einen neuen Ordner) gelten nicht – der Browser erfährt das."""
+    old = create_app(tmp_path / "alt.db", backup_interval_min=0)
+    with TestClient(old) as c:
+        admin_old = c.post("/api/setup", json={"password": "admin1"}).json()["token"]
+    app = create_app(tmp_path / "neu.db", backup_interval_min=0)
+    with TestClient(app) as c:
+        admin = c.post("/api/setup", json={"password": "admin1"}).json()["token"]
+        H = {"X-Admin-Token": admin}
+        cid = c.post("/api/contests", json={"name": "T"}, headers=H).json()["id"]
+        sid = c.post(f"/api/contests/{cid}/stations", json={"call": "DN2LH", "locator": "JO31AA", "band": "144MHz", "password": "pw"}, headers=H).json()["id"]
+        tok = c.post(f"/api/stations/{sid}/unlock", json={"password": "pw"}).json()["token"]
+        r = c.post("/api/auth/check", json={"stations": {str(sid): tok, "999": "x"}}, headers=H).json()
+        assert r == {"admin": True, "admin_configured": True, "stations": {str(sid): True, "999": False}}
+        r = c.post("/api/auth/check", json={"stations": {str(sid): "falsch"}}, headers={"X-Admin-Token": admin_old}).json()
+        assert r["admin"] is False and r["stations"] == {str(sid): False}
+        assert not any("auth/check" in (a.get("action", "") + a.get("details", "")) for a in c.get("/api/audit", headers=H).json())

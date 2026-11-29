@@ -287,6 +287,19 @@ def create_app(db_path: str | os.PathLike | None = None, backup_interval_min: fl
             return station
         raise HTTPException(403, "Station ist nicht freigeschaltet")
 
+    @app.post("/api/auth/check")
+    def auth_check(body: dict | None = None, x_admin_token: str | None = Header(default=None)):
+        """Gelten die im Browser gespeicherten Anmeldungen (Admin, Stationen) auf diesem Server noch? Nach einem Wechsel
+        der Datenbank (z. B. neuer Programmordner) passen sie nicht mehr – die Oberfläche verwirft sie dann und fragt neu."""
+        tokens = (body or {}).get("stations") or {}
+        stations = {}
+        for sid, token in (tokens.items() if isinstance(tokens, dict) else []):
+            try:
+                stations[str(int(sid))] = bool(db.get_station(int(sid))) and db.check_station_token(int(sid), str(token or ""))
+            except (TypeError, ValueError):
+                continue
+        return {"admin": is_admin(x_admin_token), "admin_configured": db.admin_configured(), "stations": stations}
+
     def nick_of(x_nick: str | None) -> str:
         return (x_nick or "").strip()[:24]
 

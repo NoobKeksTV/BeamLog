@@ -731,5 +731,10 @@
  "ohne Locator": "without locator",
  "Deutschland ohne DOK": "Germany without DOK",
  "ohne DOK": "without DOK",
- "Server": "Server"
+ "Server": "Server",
+ "Admin-Anmeldung gilt nicht mehr – bitte das Admin-Passwort erneut eingeben.": "Admin login is no longer valid – please enter the admin password again.",
+ "Freischaltung der Station gilt nicht mehr – bitte erneut freischalten.": "Station unlock is no longer valid – please unlock again.",
+ "Gespeicherte Anmeldung gilt auf diesem Server nicht mehr (z. B. neue Datenbank nach dem Update) – bitte neu anmelden bzw. Station freischalten.": "Saved login is no longer valid on this server (e.g. new database after the update) – please log in again or unlock the station.",
+ "Admin": "Admin",
+ "Station": "Station"
 }
