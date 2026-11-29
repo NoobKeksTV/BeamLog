@@ -736,5 +736,9 @@
  "Freischaltung der Station gilt nicht mehr – bitte erneut freischalten.": "Station unlock is no longer valid – please unlock again.",
  "Gespeicherte Anmeldung gilt auf diesem Server nicht mehr (z. B. neue Datenbank nach dem Update) – bitte neu anmelden bzw. Station freischalten.": "Saved login is no longer valid on this server (e.g. new database after the update) – please log in again or unlock the station.",
  "Admin": "Admin",
- "Station": "Station"
+ "Station": "Station",
+ "Rohdaten der Verbindung (zur Fehlersuche, nur Admin)": "Raw connection data (for troubleshooting, admin only)",
+ "Fenster wurde blockiert – Popups für diese Seite erlauben": "Window was blocked – allow pop-ups for this page",
+ "Zustand": "State",
+ "Noch keine Zeilen vom Server.": "No lines from the server yet."
 }

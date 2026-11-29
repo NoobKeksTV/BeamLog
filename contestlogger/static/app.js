@@ -1454,6 +1454,7 @@
     el_.className = "tag " + (st.state === "verbunden" ? "me" : "");
     $("#kst-room").textContent = st.state === "verbunden" ? `${st.user} · ${st.room_name || st.room}` : (st.configured ? (st.user || "") : t("KST-Zugang bei der Station eintragen (Verwaltung)"));
     $("#kst-input").disabled = st.state !== "verbunden";
+    $("#btn-kst-raw")?.classList.toggle("hidden", !S.adminToken);
     const a = $("#kst-admin-state"); if (a) a.textContent = `${st.state || "aus"}${st.error ? " – " + st.error : ""}`;
   }
   const kstUser = (call) => S.kst.users.find((u) => u.call === call) || S.kst.users.find((u) => coreOf(u.call) === coreOf(call));
@@ -1467,6 +1468,20 @@
     }
     if (!S.kst.users.length) box.append(el("span", { class: "muted small" }, t("Keine Nutzerliste – „Nutzer“ drücken (max. 1 Abfrage/Minute).")));
   }
+  // Rohzeilen der KST-Verbindung (letzte 500) in einem eigenen Fenster – zur Fehlersuche, nur Admin
+  async function showKstRaw(stationId) {
+    const w = window.open("", "kstraw");
+    if (!w) return toast(t("Fenster wurde blockiert – Popups für diese Seite erlauben"), "err");
+    try {
+      const r = await GET(`/api/kst/raw?station_id=${stationId}`);
+      w.document.title = "KST-Rohdaten";
+      w.document.body.innerHTML = "";
+      const pre = w.document.createElement("pre"); pre.style.cssText = "font:12px monospace;white-space:pre-wrap";
+      pre.textContent = `${t("Zustand")}: ${r.state}\n\n` + (r.lines.length ? r.lines.join("\n") : t("Noch keine Zeilen vom Server."));
+      w.document.body.append(pre);
+    } catch (err) { w.close(); toast(err.message, "err"); }
+  }
+  $("#btn-kst-raw")?.addEventListener("click", () => S.stationId && showKstRaw(S.stationId));
   $("#btn-kst-users")?.addEventListener("click", async () => {
     $("#kst-users").classList.toggle("hidden");
     if (!$("#kst-users").classList.contains("hidden")) { try { S.kst.users = await GET(`/api/kst/users?${sidQ()}&my=${station()?.locator || ""}`); renderKstUsers(); if (!S.kst.users.length) await api("POST", "/api/kst/refresh_users", { station_id: S.stationId }); } catch (_) { /* */ } }
@@ -1911,6 +1926,7 @@
   async function renderAdmin() {
     if (S.adminToken && !renderAdmin.checked) { renderAdmin.checked = true; await checkAuth(); }
     const loggedIn = !!S.adminToken;
+    $("#btn-kst-raw")?.classList.toggle("hidden", !loggedIn);
     $("#admin-login").classList.toggle("hidden", loggedIn);
     $("#admin-root").classList.toggle("hidden", !loggedIn);
     if (!loggedIn) return;
@@ -2114,7 +2130,7 @@
           s && !isGlobal ? el("div", { class: "row" },
             el("button", { type: "button", class: "ghost", onclick: async () => { try { await api("POST", "/api/kst/start", { station_id: s.id }); toast(t("KST: verbinde …")); } catch (err) { toast(err.message, "err"); } } }, t("Verbinden")),
             el("button", { type: "button", class: "ghost", onclick: async () => { try { await api("POST", "/api/kst/stop", { station_id: s.id }); toast(t("KST getrennt")); } catch (err) { toast(err.message, "err"); } } }, t("Trennen")),
-            el("button", { type: "button", class: "ghost small", title: t("Rohdaten der Verbindung (zur Fehlersuche)"), onclick: async () => { try { const r = await GET(`/api/kst/raw?station_id=${s.id}`); const w = window.open("", "kstraw"); w.document.write("<pre style=\"font:12px monospace;white-space:pre-wrap\">" + r.lines.map((l) => l.replace(/</g, "&lt;")).join("\n") + "</pre>"); } catch (err) { toast(err.message, "err"); } } }, t("Rohdaten"))) : null),
+            el("button", { type: "button", class: "ghost small", title: t("Rohdaten der Verbindung (zur Fehlersuche)"), onclick: () => showKstRaw(s.id) }, t("Rohdaten"))) : null),
         el("div", { class: "row" }, el("button", { class: "primary" }, t("Speichern")), el("button", { type: "button", class: "ghost", "data-close": 1 }, t("Abbrechen"))))));
     box.querySelector("#s-form").addEventListener("submit", async (e) => {
       e.preventDefault();

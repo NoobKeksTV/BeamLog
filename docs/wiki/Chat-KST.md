@@ -43,7 +43,7 @@ Der KST-Server erlaubt nur ein Kommando (z. B. `/SHOW USER`) pro Minute; Nachric
 - **„Rufzeichen unbekannt“**: Das Rufzeichen muss auf on4kst.org registriert und mit dem per E-Mail geschickten
   Schlüssel aktiviert sein.
 - **„Anmeldung abgelehnt – Wrong password!“**: Passwort bei der Station prüfen (Groß-/Kleinschreibung).
-- **Alle Rohzeilen** der Verbindung zeigt Verwaltung → Station bearbeiten → ON4KST-Chat → „Rohdaten“.
+- **Alle Rohzeilen** der Verbindung (letzte 500) zeigt der Knopf **„Rohdaten“** im KST-Reiter (nur als Admin angemeldet), ebenso Verwaltung → Contest-Station ✎ → „ON4KST-Chat dieser Station“ → „Rohdaten“. Er öffnet ein eigenes Fenster – Popups für die BeamLog-Seite erlauben.
 - Ob ON4KST ein Rufzeichen gleichzeitig mehrfach anmelden lässt, ist nicht dokumentiert. Wer parallel den Web-Chat oder
   ein anderes Programm mit demselben Login nutzt, sollte das zum Testen einmal schließen.
 
